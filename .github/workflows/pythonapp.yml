@@ -59,6 +59,10 @@ jobs:
         # restored instead of downloaded on every run. A changed uv.lock misses and refills it.
         enable-cache: true
         cache-dependency-glob: "uv.lock"
+        # Explicit: at this pin the default is "false" (clement-7074f29f). Pruning drops downloaded
+        # wheels (torch, via nnunetv2) before saving, so six jobs cannot fill GitHub's 10 GB limit
+        # and evict the test-data cache. What remains cached is what uv built from source.
+        prune-cache: true
 
     - name: Set up Python ${{ matrix.python }}
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -179,6 +183,10 @@ jobs:
         # restored instead of downloaded on every run. A changed uv.lock misses and refills it.
         enable-cache: true
         cache-dependency-glob: "uv.lock"
+        # Explicit: at this pin the default is "false" (clement-7074f29f). Pruning drops downloaded
+        # wheels (torch, via nnunetv2) before saving, so six jobs cannot fill GitHub's 10 GB limit
+        # and evict the test-data cache. What remains cached is what uv built from source.
+        prune-cache: true
 
     - name: Set up Python ${{ matrix.python }}
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
