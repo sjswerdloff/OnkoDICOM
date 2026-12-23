@@ -41,8 +41,7 @@ def get_first_slice_ipp(filepaths):
     Return the ImagePositionPatient of the first slice, filepaths[0]: the origin SimpleITK gives the series when
     reading it in this order, and the one the ROI transfer uses.
 
-    Read from the file itself, not by loading the series: the origin needs only the first slice, and loading refuses
-    a stack whose slices are not evenly spaced (#140). A file that cannot be read raises. It no longer falls back to
+    Read from the file itself, not by loading the series: the origin needs only the first slice. A file that cannot be read raises. It no longer falls back to
     (0, 0, 0), which put the image hundreds of mm from where it is, with only a log line (#143).
     """
     return np.array([float(v) for v in pydicom.dcmread(filepaths[0], stop_before_pixels=True).ImagePositionPatient])
