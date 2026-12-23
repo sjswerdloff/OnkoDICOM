@@ -295,16 +295,18 @@ def write_transform_to_dcm(affine_matrix):
     spatial_registration.save_as(filepath, implicit_vr=True, little_endian=True)
 
 
-def create_fused_model(old_images, new_image):
+def create_fused_model(old_images, new_image, fixed_modality=None, moving_modality=None):
     """
     Performs the image fusion and stores fusion information.
 
     Args:
         old_images(sitk): Image set from Primary/Fixed Image
         new_image(sitk): Image set from the Secondary/Moving Image
+        fixed_modality (str | None): DICOM Modality of old_images
+        moving_modality (str | None): DICOM Modality of new_image
     """
     patient_dict_container = PatientDictContainer()
-    fused_image = register_images(old_images, new_image)
+    fused_image = register_images(old_images, new_image, fixed_modality, moving_modality)
     patient_dict_container.set("fused_images", fused_image)
 
     if fused_image[2]:
@@ -363,13 +365,57 @@ def get_fused_window(level, window):
     return color_axial, color_sagittal, color_coronal, tfm
 
 
+# The metric setting that means "choose from the two images' modalities".
+AUTO_METRIC = "auto"
+
+
+def default_metric(fixed_modality, moving_modality):
+    """
+    The registration metric that suits this pair of modalities.
+
+    Mean squares compares intensities directly, so it only suits two images
+    whose intensities mean the same thing: CT on CT, both in Hounsfield units.
+    Every other pairing (PET or MR with CT, MR on MR, PET on PET, or an
+    unknown modality) gets Mattes mutual information, which needs only a
+    statistical relationship between the intensities.
+
+    Args:
+        fixed_modality (str | None): DICOM Modality of the fixed image
+        moving_modality (str | None): DICOM Modality of the moving image
+    Return:
+        str: a platipy linear_registration metric name
+    """
+    if fixed_modality == "CT" and moving_modality == "CT":
+        return "mean_squares"
+    return "mattes_mi"
+
+
+def resolve_metric(configured, fixed_modality, moving_modality):
+    """
+    The metric to register with: the configured one, unless it is "auto" or
+    missing, in which case the one that suits the modalities.
+
+    Args:
+        configured (str | None): the "metric" value from imageFusion.json
+        fixed_modality (str | None): DICOM Modality of the fixed image
+        moving_modality (str | None): DICOM Modality of the moving image
+    Return:
+        str: a platipy linear_registration metric name
+    """
+    if configured in (None, AUTO_METRIC):
+        return default_metric(fixed_modality, moving_modality)
+    return configured
+
+
 # Can be expanded to peform all of platipy's registrations
-def register_images(image_1, image_2):
+def register_images(image_1, image_2, fixed_modality=None, moving_modality=None):
     """
     Registers the moving and fixed image.
     Args:
         image_1 (Image Matrix)
         image_2 (Image Matrix)
+        fixed_modality (str | None): DICOM Modality of image_1
+        moving_modality (str | None): DICOM Modality of image_2
     Return:
         img_ct (Array)
         tfm (sitk.CompositeTransform)
@@ -387,7 +433,7 @@ def register_images(image_1, image_2):
             image_1,
             image_2,
             reg_method=dict_fusion["reg_method"],
-            metric=dict_fusion["metric"],
+            metric=resolve_metric(dict_fusion.get("metric"), fixed_modality, moving_modality),
             optimiser=dict_fusion["optimiser"],
             shrink_factors=dict_fusion["shrink_factors"],
             smooth_sigmas=dict_fusion["smooth_sigmas"],
@@ -407,7 +453,13 @@ def register_images(image_1, image_2):
     else:
         # If csv does not exist, initialize registration normally
         img_ct, tfm = linear_registration(
-            image_1, image_2, shrink_factors=[8], smooth_sigmas=[10], reg_method="rigid", verbose=False
+            image_1,
+            image_2,
+            shrink_factors=[8],
+            smooth_sigmas=[10],
+            reg_method="rigid",
+            metric=default_metric(fixed_modality, moving_modality),
+            verbose=False,
         )
         store_object_into_dcm = True
 
