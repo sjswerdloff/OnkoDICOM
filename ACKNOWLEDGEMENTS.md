@@ -14,7 +14,7 @@ Each citation below is the one registered for its DOI, copied from the DOI recor
 |---|---|---|---|
 | DICOMRT Sets | most tests: the RT test data (`test/testdata`) | Zenodo, record 5147737 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) |
 | EAY131 (The MATCH Screening Trial), one FDG PET series | SUV tests | NCI Imaging Data Commons, v24 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) |
-| ACRIN-FLT-Breast, one FLT PET and one CT series | SUV tests, image fusion geometry and registration tests | NCI Imaging Data Commons, v24 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/legalcode) |
+| ACRIN-FLT-Breast, one FLT PET and one CT series | SUV tests, image fusion geometry tests, and registration checks run locally | NCI Imaging Data Commons, v24 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/legalcode) |
 | CC-Tumor-Heterogeneity, patient CCTH-A01 (CT, MR and MIM registrations) | image fusion MR/CT checks, run locally | NCI Imaging Data Commons, v24 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) |
 | Soft-tissue-Sarcoma, one CT/MR study | image fusion checks, run locally | NCI Imaging Data Commons, v24 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/legalcode) |
 
