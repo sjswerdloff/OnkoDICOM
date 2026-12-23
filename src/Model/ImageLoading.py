@@ -765,8 +765,9 @@ def get_image_uid_list(dataset_dict):
     return uid_list
 
 
-# How far a slice may sit from the line through the first and last slices, or from even spacing along it, and still
-# be one image. Rounding in ImagePositionPatient is far smaller; a gap or a missing slice is far larger.
+# How far a slice may sit from the line through the first and last slices, or from even spacing along it, before the
+# stack is reported as unevenly spaced. Rounding in ImagePositionPatient is far smaller; a gap or a missing slice is far
+# larger.
 SLICE_POSITION_TOLERANCE_MM = 0.1
 
 
@@ -783,11 +784,16 @@ def read_image_series_to_sitk(file_paths):
         file_paths (list[str]): the slices, in the order the image's slice index should follow.
 
     Returns:
-        SimpleITK.Image: slice k is file k, at file k's ImagePositionPatient.
+        SimpleITK.Image: the first and last slices at their files' ImagePositionPatient, and the slices between at an
+        even spacing. For an evenly spaced stack, slice k is at file k's ImagePositionPatient.
+
+    A stack whose slices are not evenly spaced on one line (a missing slice, or a change of spacing) is loaded with
+    that even spacing all the same, and a warning is logged: a slice between can then be away from its file's position.
+    Loading such a stack correctly is #144. It is not refused, because refusing it would turn away series that
+    OnkoDICOM loaded before.
 
     Raises:
-        ValueError: if the slices do not lie evenly spaced on one line, so that no single image geometry is true for
-            all of them.
+        ValueError: if the first and last slices are at the same position, so that there is no slice direction.
     """
     image = sitk.ReadImage(list(file_paths))
     if len(file_paths) < 2:
@@ -803,8 +809,10 @@ def read_image_series_to_sitk(file_paths):
     expected = positions[0] + np.outer(np.arange(len(file_paths)), step)
     worst = float(np.max(np.linalg.norm(positions - expected, axis=1)))
     if worst > SLICE_POSITION_TOLERANCE_MM:
-        raise ValueError(
-            f"the {len(file_paths)} slices are not evenly spaced on one line: one is {worst:.2f} mm from its place"
+        logger.warning(
+            "The %d slices are not evenly spaced on one line: one is placed %.2f mm from its file's position (#144)",
+            len(file_paths),
+            worst,
         )
     image.SetOrigin(tuple(positions[0]))
     image.SetDirection(tuple(np.column_stack([row, column, step / spacing]).flatten()))
