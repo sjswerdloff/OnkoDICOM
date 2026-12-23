@@ -87,3 +87,28 @@ def test_a_stack_with_a_slice_missing_is_refused_not_misplaced() -> None:
     del files[len(files) // 2]
     with pytest.raises(ValueError, match="not evenly spaced"):
         read_image_series_to_sitk(files)
+
+
+def test_manual_fusion_takes_a_gapped_stacks_origin_from_its_first_slice_not_zero() -> None:
+    """Contract: the VTK fusion origin is the first slice's ImagePositionPatient, even for a stack loading refuses.
+
+    It once came from loading the series, and any error fell back to (0, 0, 0), so a stack with a slice missing was
+    fused hundreds of mm from where it is (#143).
+    """
+    from src.Model.VTKEngine import get_first_slice_ipp
+
+    _, files = _loaded_as_fusion_does(FLT_PHILIPS_PT)
+    del files[len(files) // 2]
+    first = [float(v) for v in pydicom.dcmread(files[0], stop_before_pixels=True).ImagePositionPatient]
+    origin = get_first_slice_ipp(dict(enumerate(files)))
+    assert np.allclose(origin, first, atol=POSITION_TOLERANCE_MM), f"origin {origin}, first slice {first}"
+
+
+def test_manual_fusion_refuses_an_unreadable_first_slice_rather_than_use_zero(tmp_path: Path) -> None:
+    """Contract: no origin is made up. A first slice that is not DICOM raises."""
+    from src.Model.VTKEngine import get_first_slice_ipp
+
+    not_dicom = tmp_path / "slice.dcm"
+    not_dicom.write_bytes(b"not a DICOM file")
+    with pytest.raises(Exception):
+        get_first_slice_ipp({0: str(not_dicom)})
