@@ -16,7 +16,7 @@ from src.Controller.PathHandler import data_path
 from src.Model.PatientDictContainer import PatientDictContainer
 from src.Model.MovingDictContainer import MovingDictContainer
 from platipy.imaging.registration.linear import linear_registration
-from src.Model.ImageFusionSettings import AUTO_METRIC, stored_metric
+from src.Model.ImageFusionSettings import AUTO_METRIC, DEFAULT_LEVELS, stored_levels, stored_metric
 from platipy.imaging.visualisation.utils import generate_comparison_colormix, return_slice
 
 
@@ -425,6 +425,7 @@ def register_images(image_1, image_2, fixed_modality=None, moving_modality=None)
         # If it exists, read data from file into the dictionary
         with open(data_path("imageFusion.json"), "r") as file_input:
             dict_fusion = json.load(file_input)
+        levels = stored_levels(dict_fusion)
 
         img_ct, tfm = linear_registration(
             image_1,
@@ -432,11 +433,11 @@ def register_images(image_1, image_2, fixed_modality=None, moving_modality=None)
             reg_method=dict_fusion["reg_method"],
             metric=resolve_metric(stored_metric(dict_fusion), fixed_modality, moving_modality),
             optimiser=dict_fusion["optimiser"],
-            shrink_factors=dict_fusion["shrink_factors"],
-            smooth_sigmas=dict_fusion["smooth_sigmas"],
-            sampling_rate=dict_fusion["sampling_rate"],
+            shrink_factors=levels["shrink_factors"],
+            smooth_sigmas=levels["smooth_sigmas"],
+            sampling_rate=levels["sampling_rate"],
             final_interp=dict_fusion["final_interp"],
-            number_of_iterations=dict_fusion["number_of_iterations"],
+            number_of_iterations=levels["number_of_iterations"],
             default_value=dict_fusion["default_value"],
             verbose=False,
         )
@@ -452,8 +453,10 @@ def register_images(image_1, image_2, fixed_modality=None, moving_modality=None)
         img_ct, tfm = linear_registration(
             image_1,
             image_2,
-            shrink_factors=[8],
-            smooth_sigmas=[10],
+            shrink_factors=DEFAULT_LEVELS["shrink_factors"],
+            smooth_sigmas=DEFAULT_LEVELS["smooth_sigmas"],
+            sampling_rate=DEFAULT_LEVELS["sampling_rate"],
+            number_of_iterations=DEFAULT_LEVELS["number_of_iterations"],
             reg_method="rigid",
             metric=default_metric(fixed_modality, moving_modality),
             verbose=False,

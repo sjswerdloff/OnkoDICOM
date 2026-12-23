@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QWidget, QLayout, QLabel, QSpinBox, QComboBox, QSi
 from src.Model.GetPatientInfo import DicomTree
 from src.Model.MovingDictContainer import MovingDictContainer
 from src.Model.PatientDictContainer import PatientDictContainer
-from src.Model.ImageFusionSettings import SETTINGS_VERSION, stored_metric
+from src.Model.ImageFusionSettings import FAST_LEVELS, SETTINGS_VERSION, stored_levels, stored_metric
 
 logger = logging.getLogger(__name__)
 
@@ -301,28 +301,32 @@ class ImageFusionOptions(object):
             msg += "There was an error setting the optimiser value.\n"
             self.warning_label.setText(msg)
 
+        # A file before settings version 3 holding the old shipped levels never chose them (ImageFusionSettings):
+        # it shows the new defaults, which are what a registration will use.
+        levels = stored_levels(self.dict)
+
         # Check if all elements in list are ints
-        if all(isinstance(x, int) for x in self.dict["shrink_factors"]):
+        if all(isinstance(x, int) for x in levels["shrink_factors"]):
             # Shrink_factors is stored as a list in JSON convert the list into
             # a string.
-            shrink_factor_list_json = ", ".join(str(e) for e in self.dict["shrink_factors"])
+            shrink_factor_list_json = ", ".join(str(e) for e in levels["shrink_factors"])
             self.shrink_factor_qLineEdit.setText(shrink_factor_list_json)
         else:
             msg += "There was an error setting the Shrink Factors value.\n"
             self.warning_label.setText(msg)
 
         # Check if all elements in list are ints
-        if all(isinstance(x, int) for x in self.dict["smooth_sigmas"]):
+        if all(isinstance(x, int) for x in levels["smooth_sigmas"]):
             # Since smooth_sigma is stored as a list in JSON convert the list
             # into a string.
-            smooth_sigma_list_json = ", ".join(str(e) for e in self.dict["smooth_sigmas"])
+            smooth_sigma_list_json = ", ".join(str(e) for e in levels["smooth_sigmas"])
             self.smooth_sigmas_qLineEdit.setText(smooth_sigma_list_json)
         else:
             msg += "There was an error setting the Smooth Sigmas value.\n"
             self.warning_label.setText(msg)
 
         try:
-            self.sampling_rate_spinBox.setValue(float(self.dict["sampling_rate"]))
+            self.sampling_rate_spinBox.setValue(float(levels["sampling_rate"]))
         except ValueError:
             msg += "There was an error setting the Sampling Rate value.\n"
             self.warning_label.setText(msg)
@@ -334,7 +338,7 @@ class ImageFusionOptions(object):
             self.warning_label.setText(msg)
 
         try:
-            self.no_of_iterations_spinBox.setValue(int(self.dict["number_of_iterations"]))
+            self.no_of_iterations_spinBox.setValue(int(levels["number_of_iterations"]))
         except ValueError:
             msg += "There was an error setting the Number of iterations value.\n"
             self.warning_label.setText(msg)
@@ -418,9 +422,9 @@ class ImageFusionOptions(object):
         self.reg_method_comboBox.setCurrentIndex(1)
         self.metric_comboBox.setCurrentText("auto")
         self.optimiser_comboBox.setCurrentIndex(1)
-        self.shrink_factor_qLineEdit.setText("8")
-        self.smooth_sigmas_qLineEdit.setText("10")
-        self.sampling_rate_spinBox.setValue(0.25)
+        self.shrink_factor_qLineEdit.setText(", ".join(str(e) for e in FAST_LEVELS["shrink_factors"]))
+        self.smooth_sigmas_qLineEdit.setText(", ".join(str(e) for e in FAST_LEVELS["smooth_sigmas"]))
+        self.sampling_rate_spinBox.setValue(FAST_LEVELS["sampling_rate"])
         self.interp_order_spinbox.setValue(2)
-        self.no_of_iterations_spinBox.setValue(50)
+        self.no_of_iterations_spinBox.setValue(FAST_LEVELS["number_of_iterations"])
         self.default_number_spinBox.setValue(-1000)
