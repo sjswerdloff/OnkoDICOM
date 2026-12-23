@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QWidget, QLayout, QLabel, QSpinBox, QComboBox, QSi
 from src.Model.GetPatientInfo import DicomTree
 from src.Model.MovingDictContainer import MovingDictContainer
 from src.Model.PatientDictContainer import PatientDictContainer
+from src.Model.ImageFusionSettings import SETTINGS_VERSION, stored_metric
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +145,8 @@ class ImageFusionOptions(object):
         self.gridLayout.addWidget(self.metric_label, 3, 0)
 
         self.metric_comboBox = QComboBox()
+        # "auto" chooses from the two images' modalities (ImageFusion.default_metric).
+        self.metric_comboBox.addItem("auto")
         self.metric_comboBox.addItem("correlation")
         self.metric_comboBox.addItem("mean_squares")
         self.metric_comboBox.addItem("mattes_mi")
@@ -280,14 +283,10 @@ class ImageFusionOptions(object):
             msg += "There was an error setting the reg_method value.\n"
             self.warning_label.setText(msg)
 
-        if self.dict["metric"] == "coorelation":
-            self.metric_comboBox.setCurrentIndex(0)
-        elif self.dict["metric"] == "mean_squares":
-            self.metric_comboBox.setCurrentIndex(1)
-        elif self.dict["metric"] == "mattes_mi":
-            self.metric_comboBox.setCurrentIndex(2)
-        elif self.dict["metric"] == "joint_hist_mi":
-            self.metric_comboBox.setCurrentIndex(3)
+        # A file from before settings version 2 never chose its metric (ImageFusionSettings): it shows as auto.
+        metric_index = self.metric_comboBox.findText(str(stored_metric(self.dict)))
+        if metric_index >= 0:
+            self.metric_comboBox.setCurrentIndex(metric_index)
         else:
             msg += "There was an error setting the metric value.\n"
             self.warning_label.setText(msg)
@@ -385,6 +384,7 @@ class ImageFusionOptions(object):
         relevant parameters to imageFusion.json.
         """
         self.dict["reg_method"] = str(self.reg_method_comboBox.currentText())
+        self.dict["settings_version"] = SETTINGS_VERSION
         self.dict["metric"] = str(self.metric_comboBox.currentText())
         self.dict["optimiser"] = str(self.optimiser_comboBox.currentText())
 
@@ -416,7 +416,7 @@ class ImageFusionOptions(object):
     def set_fast_mode(self):
         """These settings are customised to be fast for images fusion."""
         self.reg_method_comboBox.setCurrentIndex(1)
-        self.metric_comboBox.setCurrentIndex(1)
+        self.metric_comboBox.setCurrentText("auto")
         self.optimiser_comboBox.setCurrentIndex(1)
         self.shrink_factor_qLineEdit.setText("8")
         self.smooth_sigmas_qLineEdit.setText("10")

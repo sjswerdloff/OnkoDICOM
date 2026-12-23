@@ -17,6 +17,14 @@ from src.Model.ImageFusion import create_fused_model, get_fused_window
 from src.Model.ImageLoading import read_image_series_to_sitk
 
 
+def _first_modality(dataset):
+    """The Modality of the first slice of an image series dataset dict, or None if it has none."""
+    try:
+        return getattr(dataset[0], "Modality", None)
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
 def create_moving_model():
     """
     This function initializes all the attributes in the
@@ -188,7 +196,9 @@ def read_images_for_fusion(level=0, window=0):
     new_image = read_image_series_to_sitk(new_fusion_list)
     moving_dict_container.set("sitk_moving", new_image)
 
-    create_fused_model(orig_image, new_image)
+    create_fused_model(
+        orig_image, new_image, _first_modality(patient_dict_container.dataset), _first_modality(moving_dict_container.dataset)
+    )
     color_axial, color_sagittal, color_coronal, tfm = get_fused_window(level, window)
 
     patient_dict_container.set("color_axial", color_axial)
