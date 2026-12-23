@@ -28,6 +28,7 @@ import re
 from multiprocessing import Queue, Process
 
 import numpy as np
+import SimpleITK as sitk
 from dicompylercore import dvhcalc
 from pydicom import dcmread, DataElement, FileDataset
 from pydicom.errors import InvalidDicomError
@@ -762,3 +763,50 @@ def get_image_uid_list(dataset_dict):
         if key not in non_img_list and (isinstance(key, str) and key[:3] != "sr-" or not isinstance(key, str))
     )
     return uid_list
+
+
+# How far a slice may sit from the line through the first and last slices, or from even spacing along it, and still
+# be one image. Rounding in ImagePositionPatient is far smaller; a gap or a missing slice is far larger.
+SLICE_POSITION_TOLERANCE_MM = 0.1
+
+
+def read_image_series_to_sitk(file_paths):
+    """Read a stack of single-frame images into one SimpleITK image whose geometry is the files' own.
+
+    sitk.ReadImage on a list of files takes the direction of the stack from the sign of SpacingBetweenSlices, and
+    assumes it runs along the image normal when that attribute is absent. Given slices in OnkoDICOM's order
+    (descending along the normal), a series without SpacingBetweenSlices was loaded reversed: right at its first slice
+    and wrong by the length of the volume at its last (#140). The origin, direction and slice spacing are therefore
+    set from the first and last files' ImagePositionPatient and ImageOrientationPatient, in the order given.
+
+    Args:
+        file_paths (list[str]): the slices, in the order the image's slice index should follow.
+
+    Returns:
+        SimpleITK.Image: slice k is file k, at file k's ImagePositionPatient.
+
+    Raises:
+        ValueError: if the slices do not lie evenly spaced on one line, so that no single image geometry is true for
+            all of them.
+    """
+    image = sitk.ReadImage(list(file_paths))
+    if len(file_paths) < 2:
+        return image
+    headers = [dcmread(path, stop_before_pixels=True) for path in file_paths]
+    positions = np.array([[float(v) for v in h.ImagePositionPatient] for h in headers])
+    orientation = np.array([float(v) for v in headers[0].ImageOrientationPatient])
+    row, column = orientation[:3], orientation[3:]
+    step = (positions[-1] - positions[0]) / (len(file_paths) - 1)
+    spacing = float(np.linalg.norm(step))
+    if spacing == 0:
+        raise ValueError(f"the first and last of {len(file_paths)} slices are at the same position")
+    expected = positions[0] + np.outer(np.arange(len(file_paths)), step)
+    worst = float(np.max(np.linalg.norm(positions - expected, axis=1)))
+    if worst > SLICE_POSITION_TOLERANCE_MM:
+        raise ValueError(
+            f"the {len(file_paths)} slices are not evenly spaced on one line: one is {worst:.2f} mm from its place"
+        )
+    image.SetOrigin(tuple(positions[0]))
+    image.SetDirection(tuple(np.column_stack([row, column, step / spacing]).flatten()))
+    image.SetSpacing((image.GetSpacing()[0], image.GetSpacing()[1], spacing))
+    return image
