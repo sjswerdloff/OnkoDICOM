@@ -1,5 +1,4 @@
 import os
-import SimpleITK as sitk
 import pydicom
 
 from src.constants import CT_RESCALE_INTERCEPT
@@ -15,6 +14,7 @@ from src.Model.ROI import ordered_list_rois
 from src.Controller.PathHandler import data_path
 
 from src.Model.ImageFusion import create_fused_model, get_fused_window
+from src.Model.ImageLoading import read_image_series_to_sitk
 
 
 def create_moving_model():
@@ -173,7 +173,7 @@ def read_images_for_fusion(level=0, window=0):
         except KeyError:
             continue
 
-    orig_image = sitk.ReadImage(orig_fusion_list)
+    orig_image = read_image_series_to_sitk(orig_fusion_list)
     patient_dict_container.set("sitk_original", orig_image)
 
     amount = len(moving_dict_container.filepaths)
@@ -185,7 +185,7 @@ def read_images_for_fusion(level=0, window=0):
         except KeyError:
             continue
 
-    new_image = sitk.ReadImage(new_fusion_list)
+    new_image = read_image_series_to_sitk(new_fusion_list)
     moving_dict_container.set("sitk_moving", new_image)
 
     create_fused_model(orig_image, new_image)

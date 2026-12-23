@@ -14,7 +14,7 @@ import logging
 import SimpleITK as sitk
 from src.Model.PatientDictContainer import PatientDictContainer
 from src.Model.MovingDictContainer import MovingDictContainer
-from src.View.util.PatientDictContainerHelper import get_dict_slice_to_uid, read_dicom_image_to_sitk
+from src.View.util.PatientDictContainerHelper import get_dict_slice_to_uid
 
 """
 Definitions:
@@ -38,16 +38,14 @@ that happens here is:
 
 def get_first_slice_ipp(filepaths):
     """
-    Return the origin that SimpleITK uses when reading the DICOM series.
-    We use the exact same process to gather origin data as transfer ROI logic.
-    """
-    try:
-        dicom_image = read_dicom_image_to_sitk(filepaths)
-        return np.array(dicom_image.GetOrigin())
+    Return the ImagePositionPatient of the first slice, filepaths[0]: the origin SimpleITK gives the series when
+    reading it in this order, and the one the ROI transfer uses.
 
-    except Exception as e:
-        logging.error(f"Could not read DICOM series with SimpleITK: {e}")
-        return np.array([0.0, 0.0, 0.0])
+    Read from the file itself, not by loading the series: the origin needs only the first slice, and loading refuses
+    a stack whose slices are not evenly spaced (#140). A file that cannot be read raises. It no longer falls back to
+    (0, 0, 0), which put the image hundreds of mm from where it is, with only a log line (#143).
+    """
+    return np.array([float(v) for v in pydicom.dcmread(filepaths[0], stop_before_pixels=True).ImagePositionPatient])
 
 
 def compute_dicom_matrix(reader, origin_override=None):
