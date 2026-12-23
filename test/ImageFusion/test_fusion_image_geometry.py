@@ -76,21 +76,38 @@ def test_every_slice_is_loaded_where_its_file_says_it_is(uid: str) -> None:
     )
 
 
-def test_a_stack_with_a_slice_missing_is_refused_not_misplaced() -> None:
-    """Contract: slices that are not evenly spaced on one line have no single true geometry, so loading refuses.
+def test_a_stack_with_a_slice_missing_is_loaded_with_a_warning_not_refused(caplog: pytest.LogCaptureFixture) -> None:
+    """Contract: a stack with a slice missing still loads, as it did before #140, and the unevenness is logged.
 
-    One middle slice is left out. Any one spacing then puts every slice on one side of the gap in the wrong place.
+    Refusing it would turn away series OnkoDICOM loaded before (Stuart, 23 Dec). Placing each slice past the gap
+    where its file says is #144; until then the first and last slices are where their files say, and the warning says
+    how far the worst slice is from its file's position.
     """
     from src.Model.ImageLoading import read_image_series_to_sitk
 
     _, files = _loaded_as_fusion_does(FLT_PHILIPS_PT)
     del files[len(files) // 2]
-    with pytest.raises(ValueError, match="not evenly spaced"):
+    with caplog.at_level("WARNING", logger="src.Model.ImageLoading"):
+        image = read_image_series_to_sitk(files)
+    assert image.GetSize()[2] == len(files)
+    for k in (0, len(files) - 1):
+        position = np.array([float(v) for v in pydicom.dcmread(files[k], stop_before_pixels=True).ImagePositionPatient])
+        assert np.linalg.norm(np.array(image.TransformIndexToPhysicalPoint((0, 0, k))) - position) <= POSITION_TOLERANCE_MM
+    assert any("not evenly spaced" in r.getMessage() and "(#144)" in r.getMessage() for r in caplog.records)
+
+
+def test_an_evenly_spaced_stack_loads_without_the_warning(caplog: pytest.LogCaptureFixture) -> None:
+    """Contract: the warning is for uneven stacks only."""
+    from src.Model.ImageLoading import read_image_series_to_sitk
+
+    _, files = _loaded_as_fusion_does(FLT_PHILIPS_PT)
+    with caplog.at_level("WARNING", logger="src.Model.ImageLoading"):
         read_image_series_to_sitk(files)
+    assert not any("not evenly spaced" in r.getMessage() for r in caplog.records)
 
 
 def test_manual_fusion_takes_a_gapped_stacks_origin_from_its_first_slice_not_zero() -> None:
-    """Contract: the VTK fusion origin is the first slice's ImagePositionPatient, even for a stack loading refuses.
+    """Contract: the VTK fusion origin is the first slice's ImagePositionPatient, even for a gapped stack.
 
     It once came from loading the series, and any error fell back to (0, 0, 0), so a stack with a slice missing was
     fused hundreds of mm from where it is (#143).
