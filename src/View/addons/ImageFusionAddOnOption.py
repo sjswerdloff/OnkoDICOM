@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QWidget, QLayout, QLabel, QSpinBox, QComboBox, QSi
 from src.Model.GetPatientInfo import DicomTree
 from src.Model.MovingDictContainer import MovingDictContainer
 from src.Model.PatientDictContainer import PatientDictContainer
+from src.Model.ImageFusionSettings import SETTINGS_VERSION, stored_metric
 
 logger = logging.getLogger(__name__)
 
@@ -282,7 +283,8 @@ class ImageFusionOptions(object):
             msg += "There was an error setting the reg_method value.\n"
             self.warning_label.setText(msg)
 
-        metric_index = self.metric_comboBox.findText(str(self.dict["metric"]))
+        # A file from before settings version 2 never chose its metric (ImageFusionSettings): it shows as auto.
+        metric_index = self.metric_comboBox.findText(str(stored_metric(self.dict)))
         if metric_index >= 0:
             self.metric_comboBox.setCurrentIndex(metric_index)
         else:
@@ -382,6 +384,7 @@ class ImageFusionOptions(object):
         relevant parameters to imageFusion.json.
         """
         self.dict["reg_method"] = str(self.reg_method_comboBox.currentText())
+        self.dict["settings_version"] = SETTINGS_VERSION
         self.dict["metric"] = str(self.metric_comboBox.currentText())
         self.dict["optimiser"] = str(self.optimiser_comboBox.currentText())
 

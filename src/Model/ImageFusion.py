@@ -16,6 +16,7 @@ from src.Controller.PathHandler import data_path
 from src.Model.PatientDictContainer import PatientDictContainer
 from src.Model.MovingDictContainer import MovingDictContainer
 from platipy.imaging.registration.linear import linear_registration
+from src.Model.ImageFusionSettings import AUTO_METRIC, stored_metric
 from platipy.imaging.visualisation.utils import generate_comparison_colormix, return_slice
 
 
@@ -365,10 +366,6 @@ def get_fused_window(level, window):
     return color_axial, color_sagittal, color_coronal, tfm
 
 
-# The metric setting that means "choose from the two images' modalities".
-AUTO_METRIC = "auto"
-
-
 def default_metric(fixed_modality, moving_modality):
     """
     The registration metric that suits this pair of modalities.
@@ -433,7 +430,7 @@ def register_images(image_1, image_2, fixed_modality=None, moving_modality=None)
             image_1,
             image_2,
             reg_method=dict_fusion["reg_method"],
-            metric=resolve_metric(dict_fusion.get("metric"), fixed_modality, moving_modality),
+            metric=resolve_metric(stored_metric(dict_fusion), fixed_modality, moving_modality),
             optimiser=dict_fusion["optimiser"],
             shrink_factors=dict_fusion["shrink_factors"],
             smooth_sigmas=dict_fusion["smooth_sigmas"],
