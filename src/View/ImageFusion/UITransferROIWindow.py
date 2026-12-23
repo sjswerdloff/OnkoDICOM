@@ -631,8 +631,10 @@ class UITransferROIWindow:
             return
         total_slices = len(slice_ids_dict)
         for contour in contours:
-            # Use total_slices - contour[0] - 1 to avoid off-by-one errors
-            curr_slice_id = total_slices - contour[0] - 1
+            # contour is (slice, row, column) in the reference image, which read_dicom_image_to_sitk builds from the
+            # container's filepaths in index order, so mask slice k is dataset[k]. This was total_slices - k - 1,
+            # which put each transferred contour on the slice mirrored about the middle of the volume.
+            curr_slice_id = int(contour[0])
             if curr_slice_id < 0 or curr_slice_id >= total_slices:
                 logging.warning(
                     f"Calculated curr_slice_id {curr_slice_id} out of bounds for total_slices {total_slices}, skipping this contour."
