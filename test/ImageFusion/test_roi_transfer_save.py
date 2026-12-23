@@ -24,6 +24,11 @@ from src.View.util.PatientDictContainerHelper import read_dicom_image_to_sitk
 
 TESTDATA = Path.cwd().joinpath("test", "testdata")
 
+# The save path calls into a dependency that uses numpy.matrix, which warns on every call: about 650,000
+# PendingDeprecationWarnings for these two tests. pytest keeps every warning it records, which cost the small
+# Windows runner memory it does not have. The warning is not about the code under test.
+pytestmark = pytest.mark.filterwarnings("ignore:the matrix subclass is not the recommended way:PendingDeprecationWarning")
+
 
 @pytest.fixture
 def patient():
