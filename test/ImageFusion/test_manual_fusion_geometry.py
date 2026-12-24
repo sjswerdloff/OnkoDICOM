@@ -66,6 +66,72 @@ def test_a_tilted_stack_has_an_orthonormal_frame() -> None:
     assert np.allclose(axes.T @ axes, np.eye(3)) and np.allclose(axes[:, 2], (0, 0, -1))
 
 
+# Tilted about all three axes and written to 4 decimals: row . column is about 1e-5, inside IOP_TOLERANCE (1e-4) but
+# outside the 1e-6 that proper_rotation requires (Vivian's example on PR #171).
+ROUNDED_OBLIQUE = [0.9974, 0.0091, -0.0709, 0.0, 0.9919, 0.1271]
+
+
+def _stack_along_normal(iop, n: int = 3, step: float = 3.0) -> list[tuple[float, float, float]]:
+    """Slice positions as image_stack_sort orders them: descending along row x column."""
+    normal = np.cross(iop[:3], iop[3:])
+    return [tuple(np.array((10.0, 20.0, 30.0)) - k * step * normal) for k in range(n)]
+
+
+@pytest.mark.parametrize("rotation", [(0, 0, 0), (3, -2, 4)], ids=["zero_offset", "rotated"])
+@pytest.mark.parametrize("oblique_is", ["fixed", "moving"])
+@pytest.mark.parametrize("true_relation", [True, False], ids=["true_relation", "first_voxels"])
+def test_a_rounded_oblique_orientation_is_not_refused_as_mirroring(oblique_is, true_relation, rotation) -> None:
+    """Contract: an IOP whose rounding leaves row and column a little off orthogonal (within IOP_TOLERANCE) still
+    gives a proper rotation, in both modes, as the moving or the fixed series. It is not refused as mirroring."""
+    assert 1e-6 < abs(np.dot(ROUNDED_OBLIQUE[:3], ROUNDED_OBLIQUE[3:])) < geometry.IOP_TOLERANCE
+    oblique = geometry.voxel_to_lps(_slices(ROUNDED_OBLIQUE, _stack_along_normal(ROUNDED_OBLIQUE)), single_slice_mm=1.0)
+    axial = geometry.voxel_to_lps(_slices(AXIAL, _descending(3)), single_slice_mm=1.0)
+    fixed, moving = (oblique, axial) if oblique_is == "fixed" else (axial, oblique)
+    axes = geometry.orthonormal_axes(fixed)
+    assert np.allclose(axes.T @ axes, np.eye(3), atol=1e-12)
+    controls = geometry.control_transform((0, 0, 0), rotation, axes, pivot=fixed[:3, 3])
+    offset = np.eye(4) if true_relation else geometry.first_voxel_alignment(fixed, moving)
+    geometry.proper_rotation((offset @ controls)[:3, :3], "the manual fusion transform")
+
+
+def _tilted_iop(rng: np.random.Generator, max_deg: float = 10.0) -> np.ndarray:
+    """An axial IOP tilted by up to max_deg about each of x, y and z."""
+    angles = np.deg2rad(rng.uniform(-max_deg, max_deg, 3))
+    rotation = np.eye(3)
+    for axis, angle in enumerate(angles):
+        c, s = np.cos(angle), np.sin(angle)
+        i, j = ((1, 2), (2, 0), (0, 1))[axis]
+        turn = np.eye(3)
+        turn[i, i], turn[i, j], turn[j, i], turn[j, j] = c, -s, s, c
+        rotation = turn @ rotation
+    return np.concatenate([rotation[:, 0], rotation[:, 1]])
+
+
+@pytest.mark.parametrize(
+    "rounding",
+    [lambda v: float(f"{v:.6g}"), lambda v: round(v, 6), lambda v: round(v, 4)],
+    ids=["6_significant_digits", "6_decimals", "4_decimals"],
+)
+def test_rounded_three_axis_obliques_are_never_refused(rounding) -> None:
+    """Contract: over 500 seeded orientations tilted about all three axes, with IOP rounded as scanners write it,
+    no series that passes the orthogonality check is refused as mirroring, in either mode. Vivian measured 9-99%
+    refused before the fix (PR #171)."""
+    rng = np.random.default_rng(171)
+    axial = geometry.voxel_to_lps(_slices(AXIAL, _descending(3)), single_slice_mm=1.0)
+    checked = 0
+    for _ in range(500):
+        iop = [rounding(v) for v in _tilted_iop(rng)]
+        if abs(np.dot(iop[:3], iop[3:])) > geometry.IOP_TOLERANCE:
+            continue  # refused earlier and for its own reason, "not orthogonal"
+        oblique = geometry.voxel_to_lps(_slices(iop, _stack_along_normal(iop)), single_slice_mm=1.0)
+        for fixed, moving in ((oblique, axial), (axial, oblique)):
+            controls = geometry.control_transform((0, 0, 0), (0, 0, 0), geometry.orthonormal_axes(fixed), fixed[:3, 3])
+            geometry.proper_rotation(controls[:3, :3], "true relation")
+            geometry.proper_rotation((geometry.first_voxel_alignment(fixed, moving) @ controls)[:3, :3], "first voxels")
+        checked += 1
+    assert checked >= 400, f"only {checked} of 500 orientations reached the check"
+
+
 def test_iop_vectors_that_are_not_orthogonal_are_refused() -> None:
     m = geometry.voxel_to_lps(_slices([1, 0, 0, 0.1, 0.995, 0], _descending(2)), single_slice_mm=1.0)
     with pytest.raises(geometry.SeriesGeometryError, match="not orthogonal"):
@@ -98,10 +164,24 @@ def test_aligning_frames_of_opposite_handedness_is_refused() -> None:
         geometry.first_voxel_alignment(fixed, left_handed)
 
 
-@pytest.mark.parametrize("matrix", [np.diag([1.0, 1.0, -1.0]), np.diag([1.0, 1.0, 1.01])], ids=["mirror", "scale"])
-def test_a_matrix_that_is_not_a_proper_rotation_is_refused(matrix) -> None:
-    with pytest.raises(geometry.MirroringTransformError):
+def test_a_mirroring_matrix_is_refused_as_mirroring() -> None:
+    """Contract: a negative determinant is reported as mirroring."""
+    with pytest.raises(geometry.MirroringTransformError, match="rather than mirror"):
+        geometry.proper_rotation(np.diag([1.0, 1.0, -1.0]), "test")
+
+
+@pytest.mark.parametrize(
+    "matrix",
+    [np.diag([1.0, 1.0, 1.01]), np.array([[1.0, 0.01, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])],
+    ids=["scale", "shear"],
+)
+def test_a_non_rigid_matrix_is_refused_without_calling_it_mirroring(matrix) -> None:
+    """Contract: a matrix with a positive determinant that is not orthonormal is refused, and the message says it would
+    distort a structure, not mirror it (Connor, PR #171): the message is what a user acts on."""
+    with pytest.raises(geometry.NonRigidTransformError, match="rather than distort") as refused:
         geometry.proper_rotation(matrix, "test")
+    assert not isinstance(refused.value, geometry.MirroringTransformError)
+    assert "mirror" not in str(refused.value)
 
 
 def test_the_controls_rotate_about_the_pivot_and_translate_along_the_axes() -> None:

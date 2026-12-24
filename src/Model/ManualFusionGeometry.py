@@ -40,14 +40,23 @@ class SeriesGeometryError(ValueError):
         self.reason = reason
 
 
-class MirroringTransformError(SeriesGeometryError):
-    """A transform that is not a proper rotation: applied to a structure it would mirror or distort it."""
+class NonRigidTransformError(SeriesGeometryError):
+    """A transform that is not a proper rotation: applied to a structure it would distort it (scale or shear)."""
 
-    def __init__(self, what: str, matrix: np.ndarray) -> None:
+    def __init__(self, what: str, matrix: np.ndarray, consequence: str = "distort") -> None:
+        deviation = float(np.abs(matrix.T @ matrix - np.eye(3)).max())
         super().__init__(
-            f"{what} is not a proper rotation (det {np.linalg.det(matrix):+.6f}); refusing rather than mirror a structure"
+            f"{what} is not a proper rotation (det {np.linalg.det(matrix):+.6f}, off orthonormal by {deviation:.1e}); "
+            f"refusing rather than {consequence} a structure"
         )
         self.matrix = matrix
+
+
+class MirroringTransformError(NonRigidTransformError):
+    """A transform with a negative determinant: applied to a structure it would mirror it."""
+
+    def __init__(self, what: str, matrix: np.ndarray) -> None:
+        super().__init__(what, matrix, consequence="mirror")
 
 
 def voxel_to_lps(headers: Sequence[Dataset], single_slice_mm: float) -> np.ndarray:
@@ -113,16 +122,27 @@ def orthonormal_axes(voxel_to_patient: np.ndarray) -> np.ndarray:
     along = float(step @ normal)
     if abs(along) < 1e-3 * float(np.linalg.norm(step)):
         raise SeriesGeometryError("the slices advance within the image plane")
-    return np.column_stack([row, column, np.sign(along) * normal])
+    # IOP is stored rounded (GE writes 6 significant digits), so row and column can be off orthogonal by up to
+    # IOP_TOLERANCE. Return the nearest orthonormal frame (polar decomposition), which keeps the determinant's sign,
+    # so the transforms built from it are proper rotations to 1e-6 and the mirroring check still means mirroring.
+    u, _, vt = np.linalg.svd(np.column_stack([row, column, np.sign(along) * normal]))
+    return u @ vt
 
 
 def proper_rotation(matrix: np.ndarray, what: str) -> np.ndarray:
-    """``matrix`` if it is orthonormal with determinant +1 (within 1e-6), else MirroringTransformError."""
+    """``matrix`` if it is orthonormal with determinant +1 (within 1e-6).
+
+    Raises:
+        MirroringTransformError: the determinant is negative (it would mirror a structure).
+        NonRigidTransformError: otherwise not a proper rotation (it would scale or shear a structure).
+    """
+    if np.linalg.det(matrix) < 0:
+        raise MirroringTransformError(what, matrix)
     if (
         not np.allclose(matrix.T @ matrix, np.eye(3), atol=ORTHONORMAL_TOLERANCE)
         or abs(np.linalg.det(matrix) - 1.0) > ORTHONORMAL_TOLERANCE
     ):
-        raise MirroringTransformError(what, matrix)
+        raise NonRigidTransformError(what, matrix)
     return matrix
 
 
