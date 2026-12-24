@@ -28,6 +28,9 @@ def transform_point_set_from_dicom_struct(
     Returns:
         tuple: Returns a list of masks and a list of structure names
 
+    Raises:
+        ValueError: if a contour's points do not all lie on one slice of dicom_image.
+
     """
     if spacing_override:
         current_spacing = list(dicom_image.GetSpacing())
@@ -79,21 +82,25 @@ def transform_point_set_from_dicom_struct(
             [x_vertex_arr_image, y_vertex_arr_image] = point_arr[[0, 1]]
             z_index = point_arr[2][0]
             if np.any(point_arr[2] != z_index):
-                logging.debug("Error: axial slice index varies in contour. Quitting now.")
-                logging.debug("Structure:   {0}".format(struct_name))
-                logging.debug("Slice index: {0}".format(z_index))
-                quit()
+                # This used to call quit(), which ended OnkoDICOM.
+                raise ValueError(
+                    f"a contour of {struct_name} does not lie on one slice: its points are on slices "
+                    f"{sorted(set(int(z) for z in point_arr[2]))}"
+                )
 
-            if z_index >= dicom_image.GetSize()[2]:
-                logging.debug("Warning: Slice index greater than image size. Skipping slice.")
+            # Outside the image on either side. A negative index must not reach the array: in numpy it counts from
+            # the end, and would paint the contour on a slice at the other end of the volume.
+            if z_index < 0 or z_index >= dicom_image.GetSize()[2]:
+                logging.debug("Warning: Slice index outside the image. Skipping slice.")
                 logging.debug("Structure:   {0}".format(struct_name))
                 logging.debug("Slice index: {0}".format(z_index))
                 continue
 
             slice_arr = np.zeros(image_blank.shape[-2:], dtype=np.uint8)
 
-            filled_indices_x, filled_indices_y = polygon(x_vertex_arr_image, y_vertex_arr_image, shape=slice_arr.shape)
-            slice_arr[filled_indices_y, filled_indices_x] = 1
+            # polygon takes (rows, columns) and clips to shape (rows, columns): rows are the image's y, columns its x.
+            filled_rows, filled_cols = polygon(y_vertex_arr_image, x_vertex_arr_image, shape=slice_arr.shape)
+            slice_arr[filled_rows, filled_cols] = 1
 
             image_blank[z_index] += slice_arr
 
