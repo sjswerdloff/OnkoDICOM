@@ -12,7 +12,9 @@ from pydicom.errors import InvalidDicomError
 from src.Model.PatientDictContainer import PatientDictContainer
 from src.Model.MovingDictContainer import MovingDictContainer
 from src.View.ImageFusion.MovingImageLoader import MovingImageLoader
+from src.Model import ImageLoading
 from src.Model.VTKEngine import VTKEngine
+from src.Model.ManualFusionGeometry import saved_true_relation
 
 """
     For all private tags 0x7777, 0x0020 / 0x7777, 0x0021 / etc
@@ -26,6 +28,7 @@ from src.Model.VTKEngine import VTKEngine
     # Save user translation/rotation as private tags for round-trip
         ds.add_new((0x7777, 0x0020), 'LT', ",".join([str(v) for v in translation]))
         ds.add_new((0x7777, 0x0021), 'LT', ",".join([str(v) for v in rotation]))
+        ds.add_new((0x7777, 0x0022), 'LT', "1")  # true-relation setting: "1" on, "0" off; absent = off (#163)
 
 
     see links for more details
@@ -88,9 +91,14 @@ class ManualFusionLoader(QtCore.QObject):
                     self.signal_error.emit((False, "Loading cancelled"))
                 return
             self._load_with_vtk(main_thread_progress_callback)
+        except ImageLoading.NoAxialSlicesError as e:
+            # The exception itself, as automatic fusion reports it, so on_loading_error can show its message
+            main_thread_progress_callback(("Error loading images", e))
+            logging.exception("Error loading images")
+            self.signal_error.emit((False, e))
         except Exception as e:
             main_thread_progress_callback(("Error loading images", e))
-            logging.exception("Error loading images: %s\n%s", e)
+            logging.exception("Error loading images")
             self.signal_error.emit((False, f"{e}"))
 
     def _load_with_vtk(self, progress_callback):
@@ -295,11 +303,13 @@ class ManualFusionLoader(QtCore.QObject):
             logging.error(f"Error extracting rotation from SRO: {e}")
             rotation = [0, 0, 0]
 
-        # Return all extracted transform data in a dictionary
+        # Return all extracted transform data in a dictionary. "true_relation" is the mode the sliders were saved in
+        # (off for a file saved before #163); an invalid tag raises SavedTrueRelationError, reported by the caller.
         return {
             "matrix": matrix,
             "translation": translation,
             "rotation": rotation,
+            "true_relation": saved_true_relation(ds),
             "transform_file": transform_file,
         }
 

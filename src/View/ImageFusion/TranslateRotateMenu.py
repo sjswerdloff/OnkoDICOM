@@ -15,6 +15,7 @@ from src.View.ImageFusion.TransformMatrixDialog import TransformMatrixDialog
 from src.Controller.PathHandler import resource_path
 from src.Model.DicomUtils import truncate_ds_fields
 from src.Model.PatientDictContainer import PatientDictContainer
+from src.Model.ManualFusionGeometry import SavedTrueRelationError, saved_true_relation, write_true_relation
 from pydicom.dataset import FileDataset
 from pydicom.uid import ImplicitVRLittleEndian, generate_uid
 from pydicom import dcmread
@@ -34,6 +35,7 @@ from pydicom.uid import generate_uid
     # Save user translation/rotation as private tags for round-trip
         ds.add_new((0x7777, 0x0020), 'LT', ",".join([str(v) for v in translation]))
         ds.add_new((0x7777, 0x0021), 'LT', ",".join([str(v) for v in rotation]))
+        ds.add_new((0x7777, 0x0022), 'LT', "1")  # true-relation setting: "1" on, "0" off; absent = off (#163)
 
     see links for more details
         https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_7.8.html
@@ -661,6 +663,8 @@ class TranslateRotateMenu(QtWidgets.QWidget):
         # Save user translation/rotation as private tags for round-trip
         ds.add_new((0x7777, 0x0020), "LT", ",".join([str(v) for v in translation]))
         ds.add_new((0x7777, 0x0021), "LT", ",".join([str(v) for v in rotation]))
+        # The sliders mean a different pose in each mode, so the mode is saved with them (0x7777, 0x0022), #163
+        write_true_relation(ds, bool(getattr(vtk_engine, "true_relation", False)))
 
         return ds
 
@@ -922,6 +926,15 @@ class TranslateRotateMenu(QtWidgets.QWidget):
             rotation = [float(x) for x in ds[(0x7777, 0x0021)].value.split(",")]
         else:
             rotation = [0, 0, 0]
+        # The mode the sliders were saved in; a file saved before #163 has none and loads with it off
+        try:
+            true_relation = saved_true_relation(ds)
+        except SavedTrueRelationError:
+            logging.exception("Cannot load fusion state from %s", filename)
+            QMessageBox.critical(
+                self, "Error", f"Cannot load the fusion state from {filename}: its true-relation tag is invalid."
+            )
+            return
 
         main_window = next(
             (w for w in QtWidgets.QApplication.topLevelWidgets() if isinstance(w, UIMainWindow)),
@@ -929,7 +942,12 @@ class TranslateRotateMenu(QtWidgets.QWidget):
         )
         if main_window is not None:
             main_window.apply_matrix_and_transform_to_engine(
-                vtk_engine=vtk_engine, matrix=matrix, translation=translation, rotation=rotation, menu=self
+                vtk_engine=vtk_engine,
+                matrix=matrix,
+                translation=translation,
+                rotation=rotation,
+                menu=self,
+                true_relation=true_relation,
             )
 
         mw = next(

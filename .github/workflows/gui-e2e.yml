@@ -26,6 +26,8 @@ jobs:
       # `uv run` must not sync: a sync would replace the CPU-only torch installed below with the CUDA build.
       UV_NO_SYNC: '1'
       ONKODICOM_E2E_SCREENSHOTS: ${{ github.workspace }}/e2e-screenshots
+      # Real IDC series for the fusion tests (test/ImageFusion/idc_fusion_data/: series list, checksums, citations)
+      IDC_FUSION_DATA: ${{ github.workspace }}/idc-fusion-data
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,6 +69,25 @@ jobs:
         mkdir test/testdata
         unzip -q DICOM-RT-02.zip -d test/testdata
 
+    # Keyed on what the data must be, so a change to the series or their checksums fetches afresh.
+    - name: Cache the IDC fusion data
+      id: cache-idc-fusion-data
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.IDC_FUSION_DATA }}
+        key: idc-fusion-data-${{ hashFiles('test/ImageFusion/idc_fusion_data/SERIES', 'test/ImageFusion/idc_fusion_data/SHA256SUMS') }}
+
+    # idc-index 0.12.5 as kindled-idc-tools pins it; idc-index-data 24.x is what makes the IDC data version v24.
+    - name: Fetch the IDC fusion data
+      if: steps.cache-idc-fusion-data.outputs.cache-hit != 'true'
+      run: |
+        uv run --no-project --python 3.12 --with idc-index==0.12.5 --with idc-index-data==24.2.2 \
+          python test/ImageFusion/idc_fusion_data/fetch_idc_fusion_data.py "$IDC_FUSION_DATA"
+
+    # Every run, after a cache hit too: a cached copy is checked against SHA256SUMS before any test reads it.
+    - name: Verify the IDC fusion data
+      run: python test/ImageFusion/idc_fusion_data/fetch_idc_fusion_data.py "$IDC_FUSION_DATA" --verify-only
+
     - name: Xvfb and the libraries Qt needs (as pythonapp.yml)
       run: |
         sudo apt-get update
@@ -81,6 +102,10 @@ jobs:
         free -m
 
     - name: GUI end-to-end tests
+      env:
+        ONKODICOM_IDC_FUSION_DATA: ${{ env.IDC_FUSION_DATA }}
+        # Absent data fails the real-data tests instead of skipping them
+        ONKODICOM_IDC_FUSION_DATA_REQUIRED: '1'
       run: |
         # Peak memory is printed by /usr/bin/time ("Maximum resident set size", kB).
         /usr/bin/time -v uv run python -m pytest -m gui_e2e -v --timeout=900 test/

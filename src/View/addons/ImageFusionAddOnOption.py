@@ -9,7 +9,16 @@ from PySide6.QtWidgets import QWidget, QLayout, QLabel, QSpinBox, QComboBox, QSi
 from src.Model.GetPatientInfo import DicomTree
 from src.Model.MovingDictContainer import MovingDictContainer
 from src.Model.PatientDictContainer import PatientDictContainer
-from src.Model.ImageFusionSettings import FAST_LEVELS, SETTINGS_VERSION, stored_levels, stored_metric
+from src.Model.ImageFusionSettings import (
+    FAST_LEVELS,
+    MANUAL_TRUE_RELATION,
+    MANUAL_TRUE_RELATION_DEFAULT,
+    SETTINGS_VERSION,
+    ManualTrueRelationSettingError,
+    stored_levels,
+    stored_manual_true_relation,
+    stored_metric,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -251,9 +260,18 @@ class ImageFusionOptions(object):
         self.fast_mode_button.setCursor(QtGui.QCursor(QtCore.Qt.PointingHandCursor))
         self.fast_mode_button.clicked.connect(self.set_fast_mode)
 
+        # Manual fusion: what zero offset shows (#163)
+        self.manual_true_relation_checkBox = QtWidgets.QCheckBox("Manual fusion: show the true DICOM position at zero offset")
+        self.manual_true_relation_checkBox.setChecked(MANUAL_TRUE_RELATION_DEFAULT)
+        self.manual_true_relation_checkBox.setToolTip(
+            "On: with no offset, each point of the fixed image shows the same patient position in the moving image.\n"
+            "Off: with no offset, the two images' first voxels and voxel axes coincide (the behaviour before this setting)."
+        )
+
         # Add Widgets to the vertical layout
         self.vertical_layout.addWidget(self.fast_mode_button)
         self.vertical_layout.addWidget(self.gridLayoutWidget)
+        self.vertical_layout.addWidget(self.manual_true_relation_checkBox)
         self.vertical_layout.addWidget(self.warning_label)
 
         # Set layout of frame to the gridlayout widget
@@ -349,6 +367,14 @@ class ImageFusionOptions(object):
             msg += "There was an error setting the Default Number"
             self.warning_label.setText(msg)
 
+        # A value that is not true or false is shown as the default (on), with a warning; saving writes a valid one.
+        try:
+            self.manual_true_relation_checkBox.setChecked(stored_manual_true_relation(self.dict))
+        except ManualTrueRelationSettingError:
+            self.manual_true_relation_checkBox.setChecked(MANUAL_TRUE_RELATION_DEFAULT)
+            msg += f'The stored "{MANUAL_TRUE_RELATION}" was not true or false; showing the default.\n'
+            self.warning_label.setText(msg)
+
     def get_patients_info(self):
         """
         Retrieve the patient's study description of the fixed image
@@ -404,6 +430,7 @@ class ImageFusionOptions(object):
         self.dict["final_interp"] = self.interp_order_spinbox.value()
         self.dict["number_of_iterations"] = self.no_of_iterations_spinBox.value()
         self.dict["default_value"] = self.default_number_spinBox.value()
+        self.dict[MANUAL_TRUE_RELATION] = self.manual_true_relation_checkBox.isChecked()
 
         return self.dict
 

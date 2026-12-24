@@ -87,7 +87,13 @@ def fused(request, tmp_path, qapp_auto):
         pytest.skip(f"test data absent: {TESTDATA}")
     fixed_dir, moving_dir = tmp_path / "fixed" / TESTDATA.name, tmp_path / "moving" / f"{TESTDATA.name}-shifted"
     shutil.copytree(TESTDATA, fixed_dir, ignore=shutil.ignore_patterns("RTDOSE*", "RTPLAN*", "CSV", "nrrd", "transform*"))
-    _write_shifted_copy(fixed_dir, moving_dir, SHIFT_LPS)
+    if request.param == "manual_reversed_rows":
+        # The same patient position, each row stored right to left (#163): no shift, so the true relation is the answer
+        from test.ImageFusion.test_manual_fusion_geometry_end_to_end import _write_variant
+
+        _write_variant(fixed_dir, moving_dir, "reversed_rows", shift=(0.0, 0.0, 0.0))
+    else:
+        _write_shifted_copy(fixed_dir, moving_dir, SHIFT_LPS)
 
     data, names = ImageLoading.get_datasets([str(p) for p in fixed_dir.glob("*.dcm")])
     patient = PatientDictContainer()
@@ -243,13 +249,15 @@ def test_automatic_fusion_transfers_each_structure_back_where_it_was(fused, tmp_
 def test_manual_fusion_transfers_with_the_offset_the_overlay_shows(fused, tmp_path) -> None:
     """Contract: with no manual offset the structures come back where they were; with an offset they move with it.
 
-    The manual view aligns the two images' top corners, so with no offset the copy is shown aligned and the
-    transform must be the known shift. Then an offset of 10 mm along each control in turn: the transferred
+    With the true-relation setting off the manual view aligns the two images' first voxels, so with no offset the
+    copy is shown aligned and the transform must be the known shift. Then an offset of 10 mm along each control in turn: the transferred
     structure must move by the same number of voxels, in the same direction, as the overlay does on screen.
     """
     from skimage.registration import phase_cross_correlation
 
     main, patient, engine, _ = fused
+    # The first voxels coincide (the setting off), so with no offset the copy's shift is undone
+    engine.set_true_relation(False)
     engine.set_translation(0.0, 0.0, 0.0)
     _transfer(STRUCTURES, "_M0")
     baseline = _assert_back_where_it_was(patient, "_M0")
@@ -272,3 +280,20 @@ def test_manual_fusion_transfers_with_the_offset_the_overlay_shows(fused, tmp_pa
         assert abs(shift[volume_axis] - on_screen) <= 0.5, f"{axis}: overlay moved {on_screen}, structure moved {shift}"
         others = [i for i in range(3) if i != volume_axis]
         assert np.all(np.abs(shift[others]) <= 0.5), f"{axis}: structure moved on other axes too: {shift}"
+
+
+@pytest.mark.parametrize("fused", ["manual_reversed_rows"], indirect=True)
+def test_manual_fusion_with_the_true_relation_transfers_a_reversed_row_series_back_where_it_was(fused, tmp_path) -> None:
+    """Contract: a moving series of the same patient position, stored with reversed rows, shown with the true relation
+    and no offset, transfers each structure onto the fixed patient's own copy (#163).
+
+    Before #163 this transfer was 450-1100 mm out. Agreement between the overlay and tfm shows only that they are
+    consistent; this shows the transfer is right.
+    """
+    main, patient, engine, _ = fused
+    engine.set_true_relation(True)
+    engine.set_translation(0.0, 0.0, 0.0)
+    engine.set_rotation_deg(0.0, 0.0, 0.0)
+    _transfer(STRUCTURES, "_R")
+    _assert_back_where_it_was(patient, "_R")
+    _screenshots(main, patient, "_R", "manual_reversed_rows", _screenshot_dir(tmp_path))

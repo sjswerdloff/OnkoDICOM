@@ -167,6 +167,31 @@ def _is_correct_orientation(slice_data: FileDataset) -> bool:
         return False
 
 
+class NoAxialSlicesError(Exception):
+    """Every image slice offered was skipped for its orientation, so there is no series to open.
+
+    OnkoDICOM opens only axial image series (slices within about 25 degrees of axial, _is_correct_orientation).
+    Raised for a selection with no axial slice at all, instead of returning an empty series that fails later.
+    """
+
+    def __init__(self, planes, count):
+        super().__init__(
+            f"The selected images cannot be opened: all {count} of them are {planes}. "
+            "OnkoDICOM can only open axial image series."
+        )
+        self.planes = planes
+        self.count = count
+
+
+def _plane_name(slice_data) -> str:
+    """ "sagittal", "coronal", "axial" or "oblique", from the slice normal (ImageOrientationPatient)."""
+    iop = np.array([float(v) for v in slice_data.ImageOrientationPatient])
+    normal = np.abs(np.cross(iop[:3], iop[3:]))
+    if normal.max() < 0.9:
+        return "oblique"
+    return ("sagittal", "coronal", "axial")[int(np.argmax(normal))]
+
+
 def get_datasets(filepath_list, file_type=None, parent_window=None):
     """
     This function generates two dictionaries: the dictionary of PyDicom
@@ -179,10 +204,13 @@ def get_datasets(filepath_list, file_type=None, parent_window=None):
     user's computer.
     :param filepath_list: List of all files to be searched.
     :return: Tuple (read_data_dict, file_names_dict)
+    :raises NoAxialSlicesError: image slices were offered and every one was skipped as not axial. A patient being
+        opened (parent_window an ImageLoader) is not refused here: it keeps its prompt about the skipped slices.
     """
     read_data_dict = {}
     file_names_dict = {}
     incorrectly_aligned_slices = []
+    skipped_planes = set()
 
     slice_count = 0
     sr_count = 0
@@ -199,6 +227,7 @@ def get_datasets(filepath_list, file_type=None, parent_window=None):
         if allowed_class["sliceable"] and not _is_correct_orientation(read_file):
             logger.warning(f"Skipping {file} as it is not an axial slice")
             incorrectly_aligned_slices.append(file)
+            skipped_planes.add(_plane_name(read_file))
             continue
 
         is_missing = missing_interop_elements(read_file)
@@ -231,6 +260,11 @@ def get_datasets(filepath_list, file_type=None, parent_window=None):
             read_data_dict[slice_name] = read_file
             file_names_dict[slice_name] = file
 
+    if incorrectly_aligned_slices and slice_count == 0 and not isinstance(parent_window, ImageLoader):
+        planes = " and ".join(sorted(skipped_planes))
+        logger.error(f"No axial slice among {len(incorrectly_aligned_slices)} {planes} image files")
+        raise NoAxialSlicesError(planes, len(incorrectly_aligned_slices))
+
     sorted_read_data_dict, sorted_file_names_dict = image_stack_sort(read_data_dict, file_names_dict)
 
     # Notify user of abnormal slice alignment on initial load
@@ -256,7 +290,8 @@ def missing_interop_elements(read_file) -> list:
         if not hasattr(read_file, onko_required_attribute) or read_file[onko_required_attribute].is_empty:
             if onko_required_attribute == "StudyID":
                 logging.warning(f"StudyID is missing from {read_file.filename}")
-                read_file["StudyID"] = "MissingStudyID"
+                # By attribute: pydicom accepts only a DataElement through read_file["StudyID"] = ...
+                read_file.StudyID = "MissingStudyID"
                 continue
             is_missing.append(onko_required_attribute)
     if read_file.SOPClassUID in iod_specific_required_attributes:
