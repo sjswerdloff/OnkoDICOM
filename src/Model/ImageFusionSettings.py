@@ -19,6 +19,8 @@ Saving from the image fusion add-on writes the current version, and from then on
 """
 
 import copy
+import json
+from pathlib import Path
 
 # The metric setting that means "choose from the two images' modalities" (ImageFusion.default_metric).
 AUTO_METRIC = "auto"
@@ -83,3 +85,53 @@ def stored_levels(settings):
     if _version(settings) < 3 and _is_legacy(levels):
         return copy.deepcopy(DEFAULT_LEVELS)
     return levels
+
+
+# Manual fusion: at zero offset, show the true DICOM relation (a fixed patient point over the same moving patient
+# point). Off, the first voxels coincide, the behaviour before #163. A file without the key means on (Stuart, 24 Dec).
+MANUAL_TRUE_RELATION = "manual_true_relation"
+MANUAL_TRUE_RELATION_DEFAULT = True
+
+
+class ManualTrueRelationSettingError(ValueError):
+    """imageFusion.json holds a manual_true_relation that is not true or false."""
+
+    def __init__(self, value):
+        super().__init__(f'imageFusion.json "{MANUAL_TRUE_RELATION}" must be true or false, not {value!r}')
+        self.value = value
+
+
+def stored_manual_true_relation(settings):
+    """
+    Whether a stored settings dict asks manual fusion to show the true DICOM relation. Absent means the default, on.
+
+    Args:
+        settings (dict): the contents of imageFusion.json
+    Return:
+        bool
+    Raises:
+        ManualTrueRelationSettingError: the value is present and not a JSON boolean.
+    """
+    value = settings.get(MANUAL_TRUE_RELATION, MANUAL_TRUE_RELATION_DEFAULT)
+    if not isinstance(value, bool):
+        raise ManualTrueRelationSettingError(value)
+    return value
+
+
+def read_manual_true_relation(path):
+    """
+    The manual_true_relation setting of the imageFusion.json at ``path``; the default (on) if there is no file.
+
+    Args:
+        path (str | os.PathLike): the imageFusion.json to read
+    Return:
+        bool
+    Raises:
+        ManualTrueRelationSettingError: the stored value is not a JSON boolean.
+        json.JSONDecodeError: the file is not JSON.
+    """
+    file = Path(path)
+    if not file.exists():
+        return MANUAL_TRUE_RELATION_DEFAULT
+    with file.open() as stream:
+        return stored_manual_true_relation(json.load(stream))

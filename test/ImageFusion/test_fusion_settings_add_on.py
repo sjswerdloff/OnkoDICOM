@@ -53,3 +53,24 @@ def test_saving_writes_the_settings_version_so_a_chosen_metric_is_kept(options):
 def test_fast_mode_chooses_auto(options):
     options.set_fast_mode()
     assert options.metric_comboBox.currentText() == "auto"
+
+
+@pytest.mark.parametrize(
+    ("stored", "checked"), [({}, True), ({"manual_true_relation": True}, True), ({"manual_true_relation": False}, False)]
+)
+def test_the_manual_true_relation_checkbox_shows_the_stored_setting(options, stored, checked):
+    """Contract: no key shows on (the default, #163); true and false show as stored."""
+    loaded = _loaded(options, {**OLD_SHIPPED_DEFAULTS, "settings_version": SETTINGS_VERSION, **stored})
+    assert loaded.manual_true_relation_checkBox.isChecked() is checked
+
+
+@pytest.mark.parametrize("checked", [True, False])
+def test_saving_writes_the_manual_true_relation_checkbox(options, checked):
+    _loaded(options, OLD_SHIPPED_DEFAULTS).manual_true_relation_checkBox.setChecked(checked)
+    assert options.get_values_from_UI()["manual_true_relation"] is checked
+
+
+def test_a_stored_setting_that_is_not_a_boolean_shows_the_default_with_a_warning(options):
+    loaded = _loaded(options, {**OLD_SHIPPED_DEFAULTS, "manual_true_relation": "false"})
+    assert loaded.manual_true_relation_checkBox.isChecked() is True
+    assert "manual_true_relation" in loaded.warning_label.text()

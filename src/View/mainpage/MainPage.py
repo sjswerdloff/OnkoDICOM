@@ -544,10 +544,15 @@ class UIMainWindow:
         menu = self.fusion_options_tab
 
         self.apply_matrix_and_transform_to_engine(
-            vtk_engine=vtk_engine, matrix=td["matrix"], translation=td["translation"], rotation=td["rotation"], menu=menu
+            vtk_engine=vtk_engine,
+            matrix=td["matrix"],
+            translation=td["translation"],
+            rotation=td["rotation"],
+            menu=menu,
+            true_relation=td.get("true_relation", False),
         )
 
-    def apply_matrix_and_transform_to_engine(self, vtk_engine, matrix, translation, rotation, menu):
+    def apply_matrix_and_transform_to_engine(self, vtk_engine, matrix, translation, rotation, menu, true_relation=None):
         """
         Apply a 4x4 matrix, translation, and rotation to the VTK engine and update the GUI sliders.
         This method is shared by both the main page and TranslateRotateMenu to avoid code duplication.
@@ -558,6 +563,8 @@ class UIMainWindow:
             translation: List or tuple of translation values [tx, ty, tz].
             rotation: List or tuple of rotation values [rx, ry, rz].
             menu: The TranslateRotateMenu instance (for updating sliders/labels).
+            true_relation: the mode the sliders were saved in (#163); None leaves the engine's setting as it is.
+                The sliders are the source of truth, and they mean a different pose in each mode.
         """
         import itertools
         import vtk
@@ -572,6 +579,8 @@ class UIMainWindow:
             vtk_engine.transform.SetMatrix(vtkmat)
             vtk_engine.reslice3d.SetResliceAxes(vtkmat)
             vtk_engine.reslice3d.Modified()
+        if true_relation is not None and hasattr(vtk_engine, "set_true_relation"):
+            vtk_engine.set_true_relation(true_relation)
         if hasattr(vtk_engine, "set_translation"):
             vtk_engine.set_translation(*translation)
         if hasattr(vtk_engine, "set_rotation_deg"):
