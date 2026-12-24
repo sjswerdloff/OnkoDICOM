@@ -1,4 +1,4 @@
-"""The gui_e2e modal-dialog guard (conftest.py) turns a hang into a failure.
+"""The gui_e2e modal-dialog guard (test/conftest.py) turns a hang into a failure.
 
 Positive control on the case it was written for: on 24 Dec 2026 a configuration read raised SqlError while the main
 window was being built, AddOnOptions showed its modal "Config file error" box, and the offscreen run waited for over
