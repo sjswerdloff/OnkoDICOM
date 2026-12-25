@@ -181,8 +181,7 @@ def _write_variant(source: Path, out: Path, variant: str, shift=SHIFT_LPS) -> No
 @pytest.fixture
 def manual(request, tmp_path, qapp_auto):
     """The fixed patient open in the main window, and the variant loaded for manual fusion. Yields the engine."""
-    from PySide6.QtWidgets import QMessageBox
-    from unittest.mock import patch
+    from main_window_release import release_main_window
 
     from src.Controller.GUIController import MainWindow
     from src.Model import ImageLoading
@@ -213,10 +212,7 @@ def manual(request, tmp_path, qapp_auto):
     engine = results[0][1]["vtk_engine"]
     engine.set_true_relation(true_relation)
     yield engine, patient, MovingDictContainer()
-    with patch("src.Controller.GUIController.QMessageBox.information", return_value=QMessageBox.Discard):
-        main.close()
-    patient.clear()
-    MovingDictContainer().clear()
+    release_main_window(main)
 
 
 def _patient_point(dataset, i: float, j: float, k: float) -> np.ndarray:

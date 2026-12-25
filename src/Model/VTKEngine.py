@@ -8,9 +8,9 @@ from vtkmodules.util import numpy_support
 import pydicom
 import tempfile
 import shutil
-import atexit
 import glob
 import logging
+import weakref
 import SimpleITK as sitk
 from src.Controller.PathHandler import data_path
 from src.Model import ManualFusionGeometry as geometry
@@ -74,7 +74,7 @@ def prepare_dicom_slice_dir(input_dir: str) -> str:
     """
     Copy only CT/MR slices into a temporary folder. Ignore RTDOSE, RTPLAN, RTSTRUCT.
     Returns the path to the temporary directory. We do this to avoid VTK import issues.
-    Clean-up of the temp dir is handled by cleanup_temp_dirs() at program exit.
+    The engine removes the temp dir: after loading, or when it is released or the program exits.
     """
     temp_dir = tempfile.mkdtemp(prefix="dicom_slices_")
     found = False
@@ -120,10 +120,20 @@ def lps_point_to_ras(pt: np.ndarray) -> np.ndarray:
     return vr[:3]
 
 
+def remove_temp_dirs(temp_dirs: list) -> None:
+    """Remove the temporary DICOM slice directories in temp_dirs, and empty the list."""
+    for d in temp_dirs:
+        try:
+            shutil.rmtree(d, ignore_errors=True)
+        except Exception as e:
+            logging.warning(f"[WARN] Failed to clean temp dir {d}: {e}")
+    temp_dirs.clear()
+
+
 def cleanup_old_dicom_temp_dirs(temp_root=None):
     """
     Scan temp folder for old dicom slice dirs and delete them.
-    This because atexit cleanup may leave some behind.
+    This because the cleanup at exit may leave some behind.
     OS-safe: ignores folders in use.
     """
     if temp_root is None:
@@ -211,7 +221,9 @@ class VTKEngine:
 
         # Temporary directories created for DICOM slices
         self._temp_dirs = []
-        atexit.register(self._cleanup_temp_dirs)
+        # Runs when this engine is released, or at program exit. It must not refer to the engine: an atexit handler
+        # that did kept every engine, with both image volumes, in memory until OnkoDICOM closed.
+        weakref.finalize(self, remove_temp_dirs, self._temp_dirs)
 
         # SITK transform (for manual calculation and display to user and for ROI transfer)
         self.sitk_transform = sitk.Euler3DTransform()
@@ -219,18 +231,6 @@ class VTKEngine:
 
     def cleanup_old_temp_dirs(self):
         cleanup_old_dicom_temp_dirs()
-
-    def _cleanup_temp_dirs(self):
-        """
-        Remove all temporary directories created for DICOM slices.
-        This method is called automatically at program exit to ensure cleanup of temporary resources.
-        """
-        for d in self._temp_dirs:
-            try:
-                shutil.rmtree(d, ignore_errors=True)
-            except Exception as e:
-                logging.warning(f"[WARN] Failed to clean temp dir {d}: {e}")
-        self._temp_dirs.clear()
 
     # Loading fixed layer
     def load_fixed(self, dicom_dir: str) -> bool:

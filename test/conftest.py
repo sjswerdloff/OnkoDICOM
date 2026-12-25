@@ -178,3 +178,18 @@ def no_unexpected_modal_dialogs(request, monkeypatch):
         monkeypatch.setattr(QMessageBox, kind, staticmethod(_refuse(kind)))
     monkeypatch.setattr(QMessageBox, "exec", _refuse("exec"))
     yield
+
+
+@pytest.fixture(autouse=True)
+def stop_before_the_runner_is_out_of_memory(request):
+    """With ONKODICOM_TEST_MEMORY_LIMIT_GB set (gui-e2e.yml), stop the run at the first test that ends with the peak
+    memory above it, naming the test. A GitHub runner that runs out is shut down with no failed test and no mention of
+    memory (run 51698536683). Each test releases what it holds (test/ImageFusion/main_window_release.py)."""
+    yield
+    limit = float(os.environ.get("ONKODICOM_TEST_MEMORY_LIMIT_GB") or 0)
+    if limit:
+        import resource  # not on Windows, where no job sets the limit
+
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024) / 2**30
+        if peak > limit:
+            pytest.exit(f"peak memory {peak:.1f} GB is over the {limit:g} GB limit after {request.node.nodeid}", returncode=1)

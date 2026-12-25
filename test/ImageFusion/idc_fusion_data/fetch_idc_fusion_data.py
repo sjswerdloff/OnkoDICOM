@@ -5,7 +5,7 @@
 
 The fetch needs idc-index 0.12.5 and idc-index-data 24.x (IDC data version v24, which idc-index takes from
 idc-index-data's major version), for example:
-    uvx --python 3.12 --from idc-index==0.12.5 --with idc-index-data==24.2.2 --with pyarrow==27.0.0 \
+    uvx --python 3.12 --from idc-index==0.12.5 --with idc-index-data==24.2.2 --with 'pyarrow>=19.0.1' \
         python fetch_idc_fusion_data.py DEST
 "uv run --no-project" inside this repository takes pyarrow 19.0.0 from uv.lock, which cannot read IDC's index.
 
