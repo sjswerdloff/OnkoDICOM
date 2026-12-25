@@ -16,6 +16,7 @@ from src.Controller.PathHandler import data_path
 from src.Model.PatientDictContainer import PatientDictContainer
 from src.Model.MovingDictContainer import MovingDictContainer
 from platipy.imaging.registration.linear import linear_registration
+from src.Model.ImageFusionSettings import AUTO_METRIC, DEFAULT_LEVELS, stored_levels, stored_metric
 from platipy.imaging.visualisation.utils import generate_comparison_colormix, return_slice
 
 
@@ -295,16 +296,18 @@ def write_transform_to_dcm(affine_matrix):
     spatial_registration.save_as(filepath, implicit_vr=True, little_endian=True)
 
 
-def create_fused_model(old_images, new_image):
+def create_fused_model(old_images, new_image, fixed_modality=None, moving_modality=None):
     """
     Performs the image fusion and stores fusion information.
 
     Args:
         old_images(sitk): Image set from Primary/Fixed Image
         new_image(sitk): Image set from the Secondary/Moving Image
+        fixed_modality (str | None): DICOM Modality of old_images
+        moving_modality (str | None): DICOM Modality of new_image
     """
     patient_dict_container = PatientDictContainer()
-    fused_image = register_images(old_images, new_image)
+    fused_image = register_images(old_images, new_image, fixed_modality, moving_modality)
     patient_dict_container.set("fused_images", fused_image)
 
     if fused_image[2]:
@@ -363,13 +366,53 @@ def get_fused_window(level, window):
     return color_axial, color_sagittal, color_coronal, tfm
 
 
+def default_metric(fixed_modality, moving_modality):
+    """
+    The registration metric that suits this pair of modalities.
+
+    Mean squares compares intensities directly, so it only suits two images
+    whose intensities mean the same thing: CT on CT, both in Hounsfield units.
+    Every other pairing (PET or MR with CT, MR on MR, PET on PET, or an
+    unknown modality) gets Mattes mutual information, which needs only a
+    statistical relationship between the intensities.
+
+    Args:
+        fixed_modality (str | None): DICOM Modality of the fixed image
+        moving_modality (str | None): DICOM Modality of the moving image
+    Return:
+        str: a platipy linear_registration metric name
+    """
+    if fixed_modality == "CT" and moving_modality == "CT":
+        return "mean_squares"
+    return "mattes_mi"
+
+
+def resolve_metric(configured, fixed_modality, moving_modality):
+    """
+    The metric to register with: the configured one, unless it is "auto" or
+    missing, in which case the one that suits the modalities.
+
+    Args:
+        configured (str | None): the "metric" value from imageFusion.json
+        fixed_modality (str | None): DICOM Modality of the fixed image
+        moving_modality (str | None): DICOM Modality of the moving image
+    Return:
+        str: a platipy linear_registration metric name
+    """
+    if configured in (None, AUTO_METRIC):
+        return default_metric(fixed_modality, moving_modality)
+    return configured
+
+
 # Can be expanded to peform all of platipy's registrations
-def register_images(image_1, image_2):
+def register_images(image_1, image_2, fixed_modality=None, moving_modality=None):
     """
     Registers the moving and fixed image.
     Args:
         image_1 (Image Matrix)
         image_2 (Image Matrix)
+        fixed_modality (str | None): DICOM Modality of image_1
+        moving_modality (str | None): DICOM Modality of image_2
     Return:
         img_ct (Array)
         tfm (sitk.CompositeTransform)
@@ -382,18 +425,19 @@ def register_images(image_1, image_2):
         # If it exists, read data from file into the dictionary
         with open(data_path("imageFusion.json"), "r") as file_input:
             dict_fusion = json.load(file_input)
+        levels = stored_levels(dict_fusion)
 
         img_ct, tfm = linear_registration(
             image_1,
             image_2,
             reg_method=dict_fusion["reg_method"],
-            metric=dict_fusion["metric"],
+            metric=resolve_metric(stored_metric(dict_fusion), fixed_modality, moving_modality),
             optimiser=dict_fusion["optimiser"],
-            shrink_factors=dict_fusion["shrink_factors"],
-            smooth_sigmas=dict_fusion["smooth_sigmas"],
-            sampling_rate=dict_fusion["sampling_rate"],
+            shrink_factors=levels["shrink_factors"],
+            smooth_sigmas=levels["smooth_sigmas"],
+            sampling_rate=levels["sampling_rate"],
             final_interp=dict_fusion["final_interp"],
-            number_of_iterations=dict_fusion["number_of_iterations"],
+            number_of_iterations=levels["number_of_iterations"],
             default_value=dict_fusion["default_value"],
             verbose=False,
         )
@@ -407,7 +451,15 @@ def register_images(image_1, image_2):
     else:
         # If csv does not exist, initialize registration normally
         img_ct, tfm = linear_registration(
-            image_1, image_2, shrink_factors=[8], smooth_sigmas=[10], reg_method="rigid", verbose=False
+            image_1,
+            image_2,
+            shrink_factors=DEFAULT_LEVELS["shrink_factors"],
+            smooth_sigmas=DEFAULT_LEVELS["smooth_sigmas"],
+            sampling_rate=DEFAULT_LEVELS["sampling_rate"],
+            number_of_iterations=DEFAULT_LEVELS["number_of_iterations"],
+            reg_method="rigid",
+            metric=default_metric(fixed_modality, moving_modality),
+            verbose=False,
         )
         store_object_into_dcm = True
 
