@@ -83,7 +83,7 @@ jobs:
     - name: Fetch the IDC fusion data
       if: steps.cache-idc-fusion-data.outputs.cache-hit != 'true'
       run: |
-        timeout 600 uvx --python 3.12 --from idc-index==0.12.5 --with idc-index-data==24.2.2 --with pyarrow==27.0.0 \
+        timeout 600 uvx --python 3.12 --from idc-index==0.12.5 --with idc-index-data==24.2.2 --with 'pyarrow>=19.0.1' \
           python test/ImageFusion/idc_fusion_data/fetch_idc_fusion_data.py "$IDC_FUSION_DATA"
 
     # Every run, after a cache hit too: a cached copy is checked against SHA256SUMS before any test reads it.
@@ -108,6 +108,8 @@ jobs:
         ONKODICOM_IDC_FUSION_DATA: ${{ env.IDC_FUSION_DATA }}
         # Absent data fails the real-data tests instead of skipping them
         ONKODICOM_IDC_FUSION_DATA_REQUIRED: '1'
+        # The runner has 15.7 GB in all. The suite peaks at 6.6 GB on a Mac; past this limit test/conftest.py stops it by name.
+        ONKODICOM_TEST_MEMORY_LIMIT_GB: '11'
       run: |
         # Peak memory is printed by /usr/bin/time ("Maximum resident set size", kB).
         /usr/bin/time -v uv run python -m pytest -m gui_e2e -v --timeout=900 test/
