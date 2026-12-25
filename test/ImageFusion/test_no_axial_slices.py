@@ -21,7 +21,7 @@ import pydicom
 import pytest
 
 from src.Model import ImageLoading
-from test.ImageFusion.idc_fusion_data import series_dir
+from idc_fusion_data import series_dir
 
 TESTDATA = Path.cwd().joinpath("test", "testdata", "DICOM-RT-02")
 SAG_MR = "1.3.6.1.4.1.14519.5.2.1.268517530123736082769568607014667870658"

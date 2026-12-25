@@ -33,7 +33,7 @@ pytestmark = pytest.mark.filterwarnings("ignore:the matrix subclass is not the r
 @pytest.fixture
 def patient():
     """The test patient in a PatientDictContainer, set up as ROI transfer reads it. Cleared afterwards."""
-    from test.test_model_roi import find_DICOM_files
+    from test_model_roi import find_DICOM_files
 
     files = find_DICOM_files(TESTDATA)
     if not files:
