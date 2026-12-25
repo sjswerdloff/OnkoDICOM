@@ -32,8 +32,8 @@ import numpy as np
 import pydicom
 import pytest
 
-from test.ImageFusion.idc_fusion_data import series_dir
-from test.ImageFusion.test_manual_fusion_geometry_end_to_end import (
+from idc_fusion_data import series_dir
+from test_manual_fusion_geometry_end_to_end import (
     SETTINGS,
     TESTDATA,
     TOLERANCE_MM,

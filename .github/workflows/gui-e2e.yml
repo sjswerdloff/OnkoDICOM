@@ -78,10 +78,12 @@ jobs:
         key: idc-fusion-data-${{ hashFiles('test/ImageFusion/idc_fusion_data/SERIES', 'test/ImageFusion/idc_fusion_data/SHA256SUMS') }}
 
     # idc-index 0.12.5 as kindled-idc-tools pins it; idc-index-data 24.x is what makes the IDC data version v24.
+    # uvx, as pythonapp.yml's PET download: "uv run", even with --no-project, prefers the versions in this repo's
+    # uv.lock, and its pyarrow 19.0.0 cannot read IDC's index (apache/arrow#45283, fixed in 19.0.1; run 51694532376).
     - name: Fetch the IDC fusion data
       if: steps.cache-idc-fusion-data.outputs.cache-hit != 'true'
       run: |
-        uv run --no-project --python 3.12 --with idc-index==0.12.5 --with idc-index-data==24.2.2 \
+        timeout 600 uvx --python 3.12 --from idc-index==0.12.5 --with idc-index-data==24.2.2 --with pyarrow==27.0.0 \
           python test/ImageFusion/idc_fusion_data/fetch_idc_fusion_data.py "$IDC_FUSION_DATA"
 
     # Every run, after a cache hit too: a cached copy is checked against SHA256SUMS before any test reads it.

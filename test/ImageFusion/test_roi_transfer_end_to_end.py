@@ -89,7 +89,7 @@ def fused(request, tmp_path, qapp_auto):
     shutil.copytree(TESTDATA, fixed_dir, ignore=shutil.ignore_patterns("RTDOSE*", "RTPLAN*", "CSV", "nrrd", "transform*"))
     if request.param == "manual_reversed_rows":
         # The same patient position, each row stored right to left (#163): no shift, so the true relation is the answer
-        from test.ImageFusion.test_manual_fusion_geometry_end_to_end import _write_variant
+        from test_manual_fusion_geometry_end_to_end import _write_variant
 
         _write_variant(fixed_dir, moving_dir, "reversed_rows", shift=(0.0, 0.0, 0.0))
     else:

@@ -20,8 +20,8 @@ import numpy as np
 import pytest
 from vtkmodules.util import numpy_support
 
-from test.ImageFusion.test_manual_fusion_geometry_end_to_end import SHIFT_LPS, manual  # noqa: F401 (fixture)
-from test.ImageFusion.test_manual_fusion_real_data_end_to_end import AX_MR, real  # noqa: F401 (fixture)
+from test_manual_fusion_geometry_end_to_end import SHIFT_LPS, manual  # noqa: F401 (fixture)
+from test_manual_fusion_real_data_end_to_end import AX_MR, real  # noqa: F401 (fixture)
 
 SAMPLES = 400
 OVERLAY_SAMPLES = 20000
